@@ -1,0 +1,15 @@
+{
+  "name": "L'Odyssée des Notes Magiques",
+  "short_name": "Musicality",
+  "description": "Jeu éducatif pour apprendre les bases du piano (6 ans)",
+  "lang": "fr",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#7c3aed",
+  "theme_color": "#7c3aed",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

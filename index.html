@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>🎹 L'Odyssée des Notes Magiques</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎹</text></svg>">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#7c3aed">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -299,6 +302,47 @@
       width: 0%;
       box-shadow: 0 0 12px rgba(255,209,102,0.6);
     }
+    /* Boutons fixes (son + progression) — visibles sur menu et niveaux */
+    .fixed-btn {
+      position: fixed; top: 14px; z-index: 30;
+      background: rgba(15,18,45,0.72); border: 1px solid rgba(255,255,255,0.10);
+      color: #fff; font-size: 20px; line-height: 1;
+      padding: 10px 14px; border-radius: 999px; cursor: pointer;
+      font-family: 'Fredoka', sans-serif;
+    }
+    #btn-sound { right: 16px; }
+    #btn-sound.muted { filter: grayscale(1) brightness(0.6); }
+    #btn-progress { right: 76px; }
+    /* Écran progression (overlay parent) */
+    #progress-overlay {
+      position: fixed; inset: 0; z-index: 40; display: none;
+      background: rgba(7,9,31,0.92); backdrop-filter: blur(6px);
+      overflow-y: auto; padding: 24px;
+      font-family: 'Fredoka', sans-serif; color: #fff;
+    }
+    #progress-overlay.open { display: block; }
+    #progress-overlay .panel {
+      max-width: 560px; margin: 0 auto;
+      background: rgba(15,18,45,0.85); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 20px; padding: 22px 26px;
+    }
+    #progress-overlay h2 { margin: 0 0 14px; color: var(--accent, #FFD166); }
+    #progress-overlay table { width: 100%; border-collapse: collapse; font-size: 15px; }
+    #progress-overlay th, #progress-overlay td {
+      text-align: left; padding: 8px 6px; border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    #progress-overlay .muted { color: #9aa0c3; font-size: 13px; }
+    #progress-overlay .close-btn, #progress-overlay .reset-btn {
+      margin-top: 16px; padding: 10px 18px; border-radius: 999px; border: 0;
+      cursor: pointer; font-family: inherit; font-size: 15px;
+    }
+    #progress-overlay .close-btn {
+      background: linear-gradient(135deg, #FFD166, #EF476F); color: #1c1c30; font-weight: 700;
+    }
+    #progress-overlay .reset-btn {
+      background: transparent; border: 1px solid rgba(255,255,255,0.25); color: #9aa0c3;
+      margin-left: 10px;
+    }
   </style>
 </head>
 <body>
@@ -317,6 +361,17 @@
 
 <!-- Message overlay -->
 <div id="message-overlay"></div>
+
+<button id="btn-sound" class="fixed-btn" title="Couper / remettre le son">🔊</button>
+<button id="btn-progress" class="fixed-btn" title="Progression (pour les parents)">📊</button>
+<div id="progress-overlay">
+  <div class="panel">
+    <h2>📊 Progression</h2>
+    <div id="progress-content"></div>
+    <button class="close-btn" id="progress-close">Fermer</button>
+    <button class="reset-btn" id="progress-reset">Réinitialiser</button>
+  </div>
+</div>
 
 <!-- Instructions popup -->
 <div id="instruction">
@@ -389,7 +444,29 @@ function getAudio() {
   return audioCtx;
 }
 
+// ── Réglage son (persistant) + profil de progression (localStorage) ──
+let soundEnabled = JSON.parse(localStorage.getItem('musicality_sound') ?? 'true');
+
+function loadProfile() {
+  try { return JSON.parse(localStorage.getItem('musicality_profile') || '{}') || {}; }
+  catch (e) { return {}; }
+}
+// Fusionne les stats d'un niveau (id: bubble_catch/star_jump/concert/free_play).
+// `best` = clés à ne remplacer que si meilleures (highScore, stars…).
+function updateLevelStats(levelId, patch, best = []) {
+  const p = loadProfile();
+  const lv = p[levelId] = p[levelId] || {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (k === 'attempts') lv.attempts = (lv.attempts || 0) + v;
+    else if (best.includes(k)) lv[k] = Math.max(lv[k] || 0, v);
+    else lv[k] = v;
+  }
+  lv.last = new Date().toISOString().slice(0, 10);
+  localStorage.setItem('musicality_profile', JSON.stringify(p));
+}
+
 function playNote(freq, duration = 1.2, volume = 0.4) {
+  if (!soundEnabled) return;
   const ac = getAudio();
   const now = ac.currentTime;
   const masterGain = ac.createGain();
@@ -422,7 +499,7 @@ function playSuccess() {
 // Sustained piano notes (level 3)
 const sustainNodes = {};
 function startSustainNote(noteId) {
-  if (sustainNodes[noteId]) return;
+  if (!soundEnabled || sustainNodes[noteId]) return;
   const ac = getAudio();
   const now = ac.currentTime;
   const freq = NOTES[noteId].freq;
@@ -460,6 +537,7 @@ function stopAllSustainNotes() {
 }
 
 function playError() {
+  if (!soundEnabled) return;
   const ac = getAudio();
   const now = ac.currentTime;
   const osc = ac.createOscillator();
@@ -1563,11 +1641,16 @@ function updateLevel1(dt) {
         lives--;
         updateHUD();
         playError();
-        if (lives <= 0) {
+        if (lives === 0) {   // une seule fois, même si d'autres bulles tombent ensuite
           if (l1Score > l1HighScore) {
             l1HighScore = l1Score;
             localStorage.setItem('l1HighScore', l1HighScore);
           }
+          // Étoiles L1 : 10 bulles = ⭐, 20 = ⭐⭐, 30 = ⭐⭐⭐.
+          updateLevelStats('bubble_catch',
+            { attempts: 1, highScore: l1Score,
+              stars: l1Score >= 30 ? 3 : l1Score >= 20 ? 2 : l1Score >= 10 ? 1 : 0 },
+            ['highScore', 'stars']);
           menuVictory = false;
           setTimeout(() => transitionTo('menu'), 1800);
           showMessage(`😿 Game over ! Score : ${l1Score}`, 2);
@@ -1899,7 +1982,7 @@ function l2HandleNote(noteId) {
     const noteName = NOTES[noteId].name;
     const noteFreq = NOTES[noteId].freq;
     setTimeout(() => {
-      if (window.speechSynthesis) {
+      if (soundEnabled && window.speechSynthesis) {
         window.speechSynthesis.cancel();
         const utt = new SpeechSynthesisUtterance(noteName);
         utt.lang = 'fr-FR';
@@ -1917,6 +2000,10 @@ function l2HandleNote(noteId) {
     l2ShowingNote = false;
     l2WaitDelay = 1.5;
     if (l2Score >= L2_TARGET) {
+      // Étoiles L2 : selon vies restantes (3 vies = ⭐⭐⭐).
+      updateLevelStats('star_jump',
+        { attempts: 1, completed: true, stars: Math.max(1, lives) },
+        ['stars']);
       showMessage('🌟 Bravo ! Retour au menu…', 1.8);
     } else {
       showMessage('✅ Parfait !', 0.8);
@@ -2038,7 +2125,13 @@ function updateLevel3(dt) {
   }
   if (l3Done) {
     l3FinishTimer -= dt;
-    if (l3FinishTimer <= 0) {
+    if (l3FinishTimer <= 0 && !transitioning) {   // une seule fois, pas à chaque image du fondu
+      // Étoiles L3 : % de notes réussies (100 % = ⭐⭐⭐, ≥70 % = ⭐⭐, ≥40 % = ⭐).
+      const acc = l3Score / MELODY.length;
+      updateLevelStats('concert',
+        { attempts: 1, bestScore: l3Score,
+          stars: acc >= 1 ? 3 : acc >= 0.7 ? 2 : acc >= 0.4 ? 1 : 0 },
+        ['bestScore', 'stars']);
       transitionTo('win');
     }
   }
@@ -2438,6 +2531,7 @@ let l4MenuTimer  = 0;
 
 function startLevel4() {
   stopAllSustainNotes();
+  updateLevelStats('free_play', { attempts: 1 });
   gameState = 'level4';
   l4LastNote  = null;
   l4NoteTimer = 0;
@@ -2545,10 +2639,71 @@ function gameLoop(timestamp) {
 }
 
 // ============================================================
+// SON + PROGRESSION (boutons fixes)
+// ============================================================
+const btnSound = document.getElementById('btn-sound');
+function syncSoundBtn() {
+  btnSound.textContent = soundEnabled ? '🔊' : '🔇';
+  btnSound.classList.toggle('muted', !soundEnabled);
+}
+btnSound.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  localStorage.setItem('musicality_sound', JSON.stringify(soundEnabled));
+  if (!soundEnabled) { stopAllSustainNotes(); if (window.speechSynthesis) speechSynthesis.cancel(); }
+  syncSoundBtn();
+});
+syncSoundBtn();
+
+const LEVEL_LABELS = {
+  bubble_catch: '🫧 Niveau 1 — Bulles',
+  star_jump:    '⭐ Niveau 2 — Étoiles',
+  concert:      '🎵 Niveau 3 — Concert',
+  free_play:    '🎹 Niveau 4 — Piano libre',
+};
+function renderProgress() {
+  const p = loadProfile();
+  const rows = Object.entries(LEVEL_LABELS).map(([id, label]) => {
+    const lv = p[id] || {};
+    const stars = '⭐'.repeat(lv.stars || 0) || '—';
+    const extra = id === 'bubble_catch' ? (lv.highScore ? `record ${lv.highScore}` : '')
+      : id === 'concert' ? (lv.bestScore != null ? `meilleur ${lv.bestScore}/${MELODY.length}` : '')
+      : id === 'star_jump' ? (lv.completed ? 'terminé ✓' : '')
+      : (lv.attempts ? `${lv.attempts} session${lv.attempts > 1 ? 's' : ''}` : '');
+    return `<tr><td>${label}</td><td>${stars}</td><td>${extra}</td>
+      <td class="muted">${lv.attempts ? lv.attempts + '×' : ''} ${lv.last || ''}</td></tr>`;
+  }).join('');
+  document.getElementById('progress-content').innerHTML =
+    `<table><thead><tr><th>Niveau</th><th>Étoiles</th><th>Détail</th><th class="muted">Joué</th></tr></thead>
+     <tbody>${rows}</tbody></table>
+     <p class="muted" style="margin-top:12px">Les étoiles gardent toujours le meilleur résultat.</p>`;
+}
+document.getElementById('btn-progress').addEventListener('click', () => {
+  renderProgress();
+  document.getElementById('progress-overlay').classList.add('open');
+});
+document.getElementById('progress-close').addEventListener('click', () => {
+  document.getElementById('progress-overlay').classList.remove('open');
+});
+document.getElementById('progress-reset').addEventListener('click', () => {
+  if (!confirm('Effacer toute la progression ?')) return;
+  localStorage.removeItem('musicality_profile');
+  localStorage.removeItem('l1HighScore');
+  l1HighScore = 0;
+  renderProgress();
+});
+
+// ============================================================
 // INIT
 // ============================================================
 initMenu();
 requestAnimationFrame(ts => { lastTime = ts; requestAnimationFrame(gameLoop); });
 </script>
+  <script>
+    // PWA : installable + hors ligne. Le service worker ne s'enregistre qu'en
+    // HTTP(S) — ouvert en file:// le jeu marche normalement, sans mode hors ligne.
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js');
+    }
+  </script>
 </body>
 </html>
